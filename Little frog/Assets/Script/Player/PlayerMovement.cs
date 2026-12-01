@@ -1,4 +1,4 @@
-using Unity.VisualScripting;
+﻿using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -14,7 +14,7 @@ public class PlayerMovement : MonoBehaviour
     
     
     private Vector2 moveInput;
-    private Vector2 lastMoveDirection;
+    private Vector2 lastMoveDirection = Vector2.down;
 
     // DASH VARIABLES
     [SerializeField] private float dashSpeed = 10f;
@@ -34,7 +34,7 @@ public class PlayerMovement : MonoBehaviour
 
     //ATTACK
     public PlayerAttack playerattack;
-    private bool hasStartedAttack = false;
+   
     public Transform Attackarea;
 
 
@@ -93,10 +93,6 @@ public class PlayerMovement : MonoBehaviour
             case PlayerState.DASH:
                 Dash();
                 break;
-
-            case PlayerState.ATTACK:
-                Attack();
-                break;
             case PlayerState.KNOCKBACK:
                 Knockback();
                 break;
@@ -121,6 +117,8 @@ public class PlayerMovement : MonoBehaviour
 
         knockbackTimer = knockbackDuration;
         applyKnockback = true;
+
+        playerattack?.DisableAttackHitbox();
 
         currentState = PlayerState.KNOCKBACK;
     }
@@ -185,6 +183,8 @@ public class PlayerMovement : MonoBehaviour
 
     void Dash()
     {
+        if (currentState == PlayerState.ATTACK) return;
+
         dashTimer -= Time.deltaTime;
         rb.linearVelocity = dashDirection * dashSpeed;
 
@@ -204,28 +204,7 @@ public class PlayerMovement : MonoBehaviour
     }
 
 
-    void Attack()
-    {
-        if (currentState == PlayerState.ATTACK)
-        {
-         
-            hasStartedAttack = false;
-            currentState = PlayerState.IDLE;
-        }
-
-
-        if (!hasStartedAttack)
-        {
-         
-            playerattack.StartAttack();
-            Debug.Log("HIT!!!");
-            hasStartedAttack = true;
-            
-        }
-
-        
-        
-    }
+ 
 
 
 
@@ -259,6 +238,11 @@ public class PlayerMovement : MonoBehaviour
     {
         if (currentState == PlayerState.DASH) return;
 
+        if (currentState == PlayerState.ATTACK)
+        {
+            rb.linearVelocity = Vector2.zero;
+            return;
+        }
 
         if (currentState == PlayerState.KNOCKBACK)
         {
@@ -305,7 +289,7 @@ public class PlayerMovement : MonoBehaviour
         if (moveInput == Vector2.zero)
             return;
 
-        lastMoveDirection = moveInput;
+        lastMoveDirection = moveInput.normalized;
 
         Vector3 vector3 =
             Vector3.left * lastMoveDirection.x +
@@ -322,14 +306,22 @@ public class PlayerMovement : MonoBehaviour
 
     public void Move(InputAction.CallbackContext context)
     {
+        moveInput = context.ReadValue<Vector2>();
+
+        
+
+        if (currentState == PlayerState.ATTACK)
+            return;
+
+        UpdateAttackDirection();
+
         if (context.canceled)
         {
             animator.SetFloat("LastInputX", moveInput.x);
             animator.SetFloat("LastInputY", moveInput.y);
 
         }
-        UpdateAttackDirection();
-        moveInput = context.ReadValue<Vector2>();
+        
        
      
 
@@ -388,12 +380,75 @@ public class PlayerMovement : MonoBehaviour
     {
         if (!context.started) return;
 
-        if (currentState == PlayerState.KNOCKBACK) return;
+        if (currentState == PlayerState.KNOCKBACK ||
+            currentState == PlayerState.DASH ||
+            currentState == PlayerState.ATTACK)
+            return;
+
+        if (playerattack == null)
+        {
+            Debug.LogError("Chưa gán PlayerAttack!");
+            return;
+        }
 
         currentState = PlayerState.ATTACK;
 
+        rb.linearVelocity = Vector2.zero;
 
+        // Chuẩn bị nhát chém mới
+        playerattack.PrepareAttack();
+
+        // Khóa hướng animation theo hướng nhìn hiện tại
+        animator.SetFloat("InputX", lastMoveDirection.x);
+        animator.SetFloat("InputY", lastMoveDirection.y);
+
+        animator.SetFloat("LastInputX", lastMoveDirection.x);
+        animator.SetFloat("LastInputY", lastMoveDirection.y);
+
+        animator.SetBool("isWalking", false);
+
+        // Kích hoạt Attack Animation
+        animator.SetTrigger("Attack");
     }
 
+
+    // Bắt đầu khung gây sát thương
+    public void AE_EnableAttackHitbox()
+    {
+        if (currentState != PlayerState.ATTACK)
+            return;
+
+        playerattack?.EnableAttackHitbox();
+    }
+
+    // Kết thúc khung gây sát thương
+    public void AE_DisableAttackHitbox()
+    {
+        playerattack?.DisableAttackHitbox();
+    }
+
+    // Kết thúc toàn bộ animation
+    public void AE_FinishAttack()
+    {
+        playerattack?.DisableAttackHitbox();
+
+        if (currentState != PlayerState.ATTACK)
+            return;
+
+        if (moveInput == Vector2.zero)
+        {
+            currentState = PlayerState.IDLE;
+        }
+        else if (isSprinting)
+        {
+            currentState = PlayerState.RUNNING;
+        }
+        else
+        {
+            currentState = PlayerState.WALK;
+        }
+
+        animator.SetBool("isWalking", moveInput != Vector2.zero);
+    }
 
 }
